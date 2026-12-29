@@ -1,85 +1,81 @@
-//! Safe stdout/stderr helpers built on [`crate::rt`].
+//! Console I/O helpers built on the neutral KNA-1 [`crate::rt`] wrappers.
 //!
-//! All functions take slices or `fmt::Arguments`; no raw pointers cross this
-//! module and no `unsafe` is needed.
+//! KNA-1 exposes one task console; `stderr` helpers are kept as compatibility
+//! convenience aliases that write to the same console. No raw pointers cross
+//! this module and no `unsafe` is needed.
 
 use core::fmt::{self, Write as _};
 
-use kernel_abi::types::{STDERR_FILENO, STDOUT_FILENO};
-
 use crate::rt::{self, Sysresult};
 
-/// Write all bytes to stdout.
+/// Write all bytes to the console.
 pub fn stdout_write(bytes: &[u8]) -> Sysresult<()> {
-    rt::write_all(STDOUT_FILENO, bytes)
+    write_all(bytes)
 }
 
-/// Write all bytes to stderr.
+/// Write all bytes to the console (KNA-1 has a single console sink).
 pub fn stderr_write(bytes: &[u8]) -> Sysresult<()> {
-    rt::write_all(STDERR_FILENO, bytes)
+    write_all(bytes)
 }
 
-/// Write all bytes to `fd`.
-pub fn write_all(fd: i32, bytes: &[u8]) -> Sysresult<()> {
-    rt::write_all(fd, bytes)
-}
-
-/// A `core::fmt::Write` adapter over a file descriptor.
-pub struct FdWriter {
-    fd: i32,
-}
-
-impl FdWriter {
-    /// Wrap `fd`.
-    pub const fn new(fd: i32) -> Self {
-        Self { fd }
+/// Write the whole buffer, advancing on partial writes.
+pub fn write_all(mut bytes: &[u8]) -> Sysresult<()> {
+    while !bytes.is_empty() {
+        match rt::console_write(bytes) {
+            Ok(0) => return Err(kavrion_abi::KvError::Io),
+            Ok(written) => {
+                let Some(rest) = bytes.get(written..) else {
+                    return Err(kavrion_abi::KvError::Io);
+                };
+                bytes = rest;
+            }
+            Err(error) => return Err(error),
+        }
     }
-
-    /// The wrapped descriptor.
-    pub const fn fd(&self) -> i32 {
-        self.fd
-    }
+    Ok(())
 }
 
-impl fmt::Write for FdWriter {
+/// A `core::fmt::Write` adapter over the KNA-1 console.
+pub struct ConsoleWriter;
+
+impl fmt::Write for ConsoleWriter {
     fn write_str(&mut self, s: &str) -> fmt::Result {
-        match rt::write_all(self.fd, s.as_bytes()) {
+        match write_all(s.as_bytes()) {
             Ok(()) => Ok(()),
             Err(_) => Err(fmt::Error),
         }
     }
 }
 
-/// Format and write to stdout, ignoring I/O errors.
+/// Format and write to the console, ignoring I/O errors.
 pub fn print(args: fmt::Arguments<'_>) {
-    let mut writer = FdWriter::new(STDOUT_FILENO);
+    let mut writer = ConsoleWriter;
     let _ = writer.write_fmt(args);
 }
 
-/// Format and write to stderr, ignoring I/O errors.
+/// Format and write to the console, ignoring I/O errors.
 pub fn eprint(args: fmt::Arguments<'_>) {
-    let mut writer = FdWriter::new(STDERR_FILENO);
-    let _ = writer.write_fmt(args);
+    print(args);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use kernel_abi::Errno;
+    use kavrion_abi::KvError;
 
     #[test]
-    fn host_writes_report_enosys() {
-        assert_eq!(stdout_write(b"hello"), Err(Errno::ENOSYS));
-        assert_eq!(stderr_write(b"hello"), Err(Errno::ENOSYS));
-        assert_eq!(write_all(7, b"hello"), Err(Errno::ENOSYS));
+    fn host_writes_report_not_supported() {
+        assert_eq!(stdout_write(b"hello"), Err(KvError::NotSupported));
+        assert_eq!(stderr_write(b"hello"), Err(KvError::NotSupported));
+        assert_eq!(write_all(b""), Ok(()));
+        assert_eq!(write_all(b"hello"), Err(KvError::NotSupported));
     }
 
     #[test]
-    fn fd_writer_formats_through_syscall_stub() {
+    fn console_writer_formats_through_syscall_stub() {
         use core::fmt::Write as _;
 
-        let mut writer = FdWriter::new(STDOUT_FILENO);
-        assert_eq!(writer.fd(), STDOUT_FILENO);
+        let mut writer = ConsoleWriter;
         assert!(writer.write_str("x").is_err());
         // `print`/`eprint` must not panic when the syscall fails.
         print(format_args!("{}", 42));

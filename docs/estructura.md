@@ -1,15 +1,17 @@
 # kernel-user — estructura
 
 Este documento describe el crate, la responsabilidad de cada módulo y los
-límites para añadir código nuevo. `kernel-user` es espacio de usuario: consume
-el contrato de `kernel-abi`, no contiene drivers ni lógica de kernel y solo usa
-`unsafe` en los wrappers de syscall de `rt`.
+límites para añadir código nuevo. `kernel-user` es el userland nativo KNA-1
+mínimo: consume directamente el contrato neutral `kavrion-abi` (sin
+`abi-linux` ni `kernel-services`), no contiene drivers ni lógica de kernel y
+solo usa `unsafe` en los wrappers de syscall neutrales de `rt`. El runtime
+Linux opcional vive en `abi_linux::user_runtime` (feature `user-runtime`).
 
 ## 1. Árbol
 
 ```text
 kernel-user/
-├── Cargo.toml             # Crate no_std; depende de kernel-abi
+├── Cargo.toml             # Crate no_std; solo kavrion-abi (contrato KNA-1)
 ├── README.md              # índice del repo y enlaces a docs/
 ├── LICENSE                # Doble licencia GPL-3.0-or-later/comercial
 ├── NOTICE                 # Copyright y atribución
@@ -46,26 +48,27 @@ Todos los módulos están por debajo del límite blando de 600 líneas
 | Archivo | Responsabilidad |
 |---|---|
 | `src/lib.rs` | Declara `#![cfg_attr(not(test), no_std)]`, `#![deny(unsafe_op_in_unsafe_fn)]`, `extern crate alloc` y los cinco módulos públicos. No contiene lógica. |
-| `src/rt.rs` | `syscall0..syscall6` con `core::arch::asm!` en `x86_64-unknown-none` y stubs `-ENOSYS` en host. `check_result` convierte `-errno`; wrappers `write`, `read`, `exit`, `yield_now`, `getpid`, `write_all`, `print_bytes` y `eprint_bytes`. Es el único módulo con `unsafe`. |
-| `src/io.rs` | `stdout_write`, `stderr_write`, `write_all`, `FdWriter` (implementa `core::fmt::Write`), `print` y `eprint`. |
-| `src/init.rs` | `InitPlan` y `MountSpec`; `InitPlan::DEFAULT`; validación de hostname, shell y mounts; `run` e `init_main` de PID 1. No simula montajes reales. |
+| `src/rt.rs` | `syscall0..syscall6` con `core::arch::asm!` (convención neutral KNA-1) en `x86_64-unknown-none` y stubs con `KvError::NotSupported` en host. `check_result` decodifica estados KNA; wrappers `version`, `console_write`, `time_monotonic`/`time_realtime`, `task_self`, `yield_now`, `exit`, `handle_*`, `channel_*` y `event_wait`. Es el único módulo con `unsafe`. |
+| `src/io.rs` | `stdout_write`, `stderr_write`, `write_all`, `ConsoleWriter` (implementa `core::fmt::Write`), `print` y `eprint` sobre `CONSOLE_WRITE`. |
+| `src/init.rs` | `InitPlan` nativo (`banner`, `prompt`, `start_shell`), `InitPlan::DEFAULT`, validación ASCII acotada; `run` e `init_main` de PID 1 nativo. |
 | `src/sh.rs` | `tokenize` con comillas/escapes/comentarios, `TokenizeError`, `Builtin`, `detect_builtin` y `Command::parse`. No expande variables, globs ni operadores. |
 | `src/compositor.rs` | `Pixel`, `Rect`, `CompositorConfig`, `CompositorError`, `CompositorEvent`, trait `Backend` y `event_loop` con damage tracking. No dibuja ni hace page flip. |
 | `README.md` | Documento de uso: interfaces, capa, estado y próximos pasos. |
 | `docs/tecnica.md` | Índice de las páginas técnicas por módulo y regla de lectura. |
 | `docs/tecnica/*.md` | Contrato detallado de `rt`, `io`, `init`, `sh` y `compositor`; validaciones, errores, pruebas y estado. |
-| `Cargo.toml` | Dependencia de `kernel-abi`; sin crates externos. |
+| `Cargo.toml` | Dependencia única `kavrion-abi = { path = "../abi" }`: contrato neutral KNA-1; sin `abi-linux`, `kernel-services` ni crates externos. |
 
 ## 3. Dónde añadir código nuevo
 
 ### Un wrapper de syscall nuevo
 
-1. Usa el número y los tipos de `kernel-abi`; no inventes constantes locales si
-   ya existen en el contrato.
+1. Usa el número y los tipos de `kavrion-abi` (`syscall::nr`, `Handle`, `ipc::*`,
+   `types::Timespec`); no inventes constantes locales si ya existen en el
+   contrato.
 2. Añade el wrapper en `src/rt.rs`, con `// SAFETY:` en el bloque `asm!` y sin
    desreferenciar punteros de usuario en Rust.
-3. En host, el wrapper debe devolver `Errno::ENOSYS` o un error equivalente para
-   que los tests no necesiten kernel.
+3. En host, el wrapper debe devolver `KvError::NotSupported` o un error
+   equivalente para que los tests no necesiten kernel.
 4. Añade tests de host en `#[cfg(test)] mod tests` de `rt.rs`.
 5. Actualiza la tabla de interfaces del README y la página correspondiente de
    `docs/tecnica/`.
@@ -86,11 +89,11 @@ Todos los módulos están por debajo del límite blando de 600 líneas
 ### Un paso nuevo de `init`
 
 - Añade el campo o la validación en `init.rs` y actualiza `InitPlan::DEFAULT`.
-- Los pasos privilegiados (montajes, `sethostname`, `fork`/`execve` del shell)
-  solo se implementan cuando exista el wrapper y el soporte del kernel; no los
-  simules ni mientas sobre su efecto.
-- Añade tests de validación (hostname inválido, shell relativo, mount
-  duplicado, target no absoluto) y actualiza la página de `docs/tecnica/`.
+- Los pasos privilegiados (lanzamiento de shell, apertura de FS/VM por handles,
+  esperas de eventos) solo se implementan cuando exista el wrapper KNA y el
+  soporte del kernel; no los simules ni mientas sobre su efecto.
+- Añade tests de validación (banner/prompt vacíos, demasiado largos o con
+  bytes no ASCII) y actualiza la página de `docs/tecnica/`.
 
 ### Un builtin, token o comando de shell
 
@@ -116,7 +119,7 @@ Todos los módulos están por debajo del límite blando de 600 líneas
 
 - Tests de host: en `#[cfg(test)] mod tests` de cada módulo; se ejecutan con
   `cargo test -p kernel-user`.
-- Cobertura actual: 23 tests (3 `rt`, 2 `io`, 5 `init`, 8 `sh`,
+- Cobertura actual: 22 tests (4 `rt`, 2 `io`, 3 `init`, 8 `sh`,
   5 `compositor`).
 - Comprobación bare-metal: `cargo check -p kernel-user --target
   x86_64-unknown-none` para el camino con `asm!`.
@@ -128,14 +131,15 @@ Todos los módulos están por debajo del límite blando de 600 líneas
 
 - Lógica de kernel, drivers, paginación, interrupciones o acceso directo a
   hardware.
-- Crates externos; solo `kernel-abi` (y `alloc` de la librería estándar).
+- Crates externos; solo `kavrion-abi` (contrato neutral KNA-1) y `alloc` de la
+  librería estándar; sin `abi-linux` ni `kernel-services`.
 - `std` fuera de `#[cfg(test)]`.
 - `unsafe` fuera de `rt`; si aparece, debe ser una excepción justificada y
   documentada.
 - `unwrap`/`expect`/`todo!`/`unimplemented!` en código no test; usa `Result` y
-  `Errno`.
-- Simulaciones de montajes o de `execve` que hagan creer que el paso se ha
-  ejecutado.
+  `KvError`.
+- Simulaciones de operaciones privilegiadas (spawn, VM, FS) que hagan creer
+  que el paso se ha ejecutado.
 - Estado global nuevo sin plan de ciclo de vida.
 - Un backend de hardware concreto que arrastre dependencias o `unsafe` al
   crate.

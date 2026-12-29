@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.100"
 license = "GPL-3.0-or-later OR LicenseRef-Kavrion-Commercial"
-description = "kernel userland runtime, init, shell and compositor"
+description = "native KNA-1 userland runtime, init, shell and compositor skeleton"
 
 [dependencies]
-kernel-abi = { path = "../kernel-abi" }
+kavrion-abi = { path = "../abi" }

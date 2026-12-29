@@ -1,10 +1,15 @@
 # kernel-user — documentación técnica
 
-**Versión:** 0.2 · **Estado:** esqueletos compilables y probados en host, 23 tests
+**Versión:** 0.2 · **Estado:** esqueletos compilables y probados en host, 22 tests
 
 Documentación relacionada: [`interfaces.md`](interfaces.md) (API), [`estado-y-roadmap.md`](estado-y-roadmap.md) (estado),
 [`estructura.md`](estructura.md) (árbol y límites) y
 [`README.md` de docs](README.md) (índice).
+
+`kernel-user` es userland nativo KNA-1 mínimo y consume directamente el contrato
+neutral `kavrion-abi` (`repos/abi`); no depende de `abi-linux`, `kernel-services`
+ni `kernel-core`. El runtime Linux se movió a `abi_linux::user_runtime` (feature
+`user-runtime`).
 
 Esta página es el índice de la documentación técnica. El contrato de cada tema
 vive en `tecnica/`:
