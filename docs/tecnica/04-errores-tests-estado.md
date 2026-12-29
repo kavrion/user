@@ -8,19 +8,26 @@ pasos.
 ## 1. Alcance
 
 `kernel-user` es el punto de partida del espacio de usuario de kernel. El crate es
-`#![no_std]` fuera de tests, usa `alloc` y solo depende de `kernel-abi`. El único
-`unsafe` está en `rt`, en los wrappers de la instrucción `syscall`; cada bloque
+`#![no_std]` fuera de tests, usa `alloc` y declara `abi-linux` con
+`default-features = false`: solo el contrato Linux sobre `kavrion-abi`, sin
+`kernel-services` ni el dispatcher Linux (no del contrato neutral
+directamente). En una fase posterior se portará al contrato neutral KNA-1. El
+único `unsafe` está en `rt`,
+en los wrappers de la instrucción `syscall`; cada bloque
 lleva su comentario `// SAFETY:` y el crate activa
 `#![deny(unsafe_op_in_unsafe_fn)]`.
 
 ## 7. Dependencias y capas
 
 ```text
-kernel-user -> kernel-abi
+kernel-user -> abi-linux (default-features = false, solo contrato) -> kavrion-abi
 ```
 
-Sin ciclos y sin acceso directo a `kernel-core`. `rt` es el único módulo con
-`unsafe`; el resto es Rust seguro y testeable en host.
+`kernel-user` consume el contrato de `abi-linux` sin `kernel-adapter`: no
+enlaza `kernel-core`, `kernel-services` ni el dispatcher `dispatch/`, y no
+consume directamente el contrato neutral `kavrion-abi` (KNA-1); el port a KNA-1
+queda para una fase posterior. Sin ciclos y sin acceso directo al kernel. `rt`
+es el único módulo con `unsafe`; el resto es Rust seguro y testeable en host.
 
 ## 8. Pruebas
 

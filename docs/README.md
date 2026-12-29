@@ -2,7 +2,11 @@
 
 `kernel-user` es la capa de espacio de usuario del proyecto: runtime de
 syscalls, plan de `init`, tokenizador de shell y esqueleto de compositor. El
-crate es `no_std` fuera de tests, usa `alloc` y solo depende de `kernel-abi`.
+crate es `no_std` fuera de tests, usa `alloc` y declara `abi-linux` con
+`default-features = false`: solo el contrato Linux sobre `kavrion-abi`, sin
+`kernel-services` ni los servicios del kernel (no depende directamente del
+contrato neutral `kavrion-abi`). En una fase posterior se portará al contrato
+neutral KNA-1.
 Este directorio es el portal de navegación; el contrato detallado vive en
 [`tecnica.md`](tecnica.md) (índice) y sus páginas, y el árbol de archivos en
 [`estructura.md`](estructura.md).
@@ -38,8 +42,11 @@ Orden recomendado:
 
 Corte de diciembre de 2026. El crate compila y pasa 23 tests de host, pero
 **todavía no es el userland que arranca la imagen**. El `init` que ejecutan los
-smokes de QEMU es `repos/kernel-tests/userland/shell.rs`; `kernel-user` es una
-biblioteca de usuario probada en host, no un binario del initramfs.
+smokes de QEMU es `repos/tests/userland/shell.rs`; `kernel-user` es una
+biblioteca de usuario probada en host, no un binario del initramfs. Corte
+2026-12-29: `abi-linux` (404 tests con `kernel-adapter`, 49 standalone) aloja
+seccomp/signal_frame/dispatch y `kernel-user` sigue sin compilar `dispatch/` ni
+enlazar `kernel-services`.
 
 | Área | Estado | Evidencia o límite |
 |---|---|---|
@@ -50,7 +57,7 @@ biblioteca de usuario probada en host, no un binario del initramfs.
 | `sh` | Tokenizador, builtins y `Command::parse`. | Sin pipelines, redirecciones, `$VAR` ni globs. |
 | `compositor` | Configuración, damage tracking y trait `Backend`. | No dibuja ni hace page flip; no hay backend GOP/DRM. |
 | Integración en arranque | Pendiente. | No hay referencia al crate desde el kernel ni desde `kernel-tests`. |
-| Dependencia `kernel-abi` | Única dependencia. | Sin crates externos; `alloc` de la librería estándar. |
+| Dependencia `abi-linux` | Única dependencia, con `default-features = false`: solo contrato Linux, sin `kernel-services`. | `cargo tree -p kernel-user` = `abi-linux -> kavrion-abi`; sin crates externos; `alloc` de la librería estándar. |
 
 El estado de integración es deliberado: el crate valida y prueba contratos sin
 simular operaciones privilegiadas. Cuando se conecte al arranque, el kernel
@@ -78,26 +85,37 @@ Notas de lectura:
 - `CompositorConfig::DEFAULT` es 1920x1080, 64 superficies, 60 FPS y fondo
   negro; `validate` rechaza dimensiones, límites y FPS inválidos.
 
-## 4. Relación con kernel-abi
+## 4. Relación con abi-linux
 
-La frontera es unidireccional:
+`kernel-user` consume la capa opcional `abi-linux` con
+`default-features = false`, que concentra el contrato de la ABI Linux x86_64
+sin compilar `dispatch/` ni enlazar `kernel-core`/`kernel-services`; no consume
+directamente el contrato neutral `kavrion-abi` (KNA-1). La frontera es
+unidireccional:
 
 ```text
-kernel-user -> kernel-abi
+kernel-user -> abi-linux (default-features = false, solo contrato) -> kavrion-abi
 ```
 
-| Elemento de `kernel-abi` | Uso en `kernel-user` |
+| Elemento de `abi-linux` | Uso en `kernel-user` |
 |---|---|
 | `Errno` y `Result<T>` | `Sysresult`, decodificación de `-errno` y errores tipados. |
 | `syscall::nr` | Números de syscall; no se declaran constantes locales duplicadas. |
 | `types::STDOUT_FILENO` / `STDERR_FILENO` | `io` y los helpers de impresión. |
+| `identity::SYSNAME` | Identidad Linux para el futuro `uname(2)`. |
 | Contrato de tipos | `getpid`, descriptores y resultados de syscall. |
+
+En una fase posterior `kernel-user` se portará al contrato neutral KNA-1
+(`kavrion-abi`) y dejará de depender de la capa Linux opcional. El init nativo
+KNA-1 actual (consola de línea en contexto kernel) vive en
+`repos/kernel/src/native.rs`; el userland ring 3 completo queda pendiente.
 
 Reglas:
 
-- No importes `kernel-core` ni módulos internos del kernel: `kernel-user` no
-  debe conocer la implementación del kernel.
-- Si una constante ya existe en `kernel-abi`, úsala; no la reinventes.
+- No importes `kernel-core`, `kernel-services` ni módulos internos del kernel:
+  `kernel-user` no debe conocer la implementación del kernel ni enlazar
+  servicios; `abi-linux` se declara con `default-features = false`.
+- Si una constante ya existe en `abi-linux`, úsala; no la reinventes.
 - Un wrapper nuevo se añade en `rt`, con su test de host y su entrada en la
   tabla de interfaces de [`interfaces.md`](interfaces.md).
 - En host, los wrappers deben devolver `Errno::ENOSYS` o un error equivalente

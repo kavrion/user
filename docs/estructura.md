@@ -2,14 +2,17 @@
 
 Este documento describe el crate, la responsabilidad de cada módulo y los
 límites para añadir código nuevo. `kernel-user` es espacio de usuario: consume
-el contrato de `kernel-abi`, no contiene drivers ni lógica de kernel y solo usa
-`unsafe` en los wrappers de syscall de `rt`.
+el contrato de la capa opcional `abi-linux` con `default-features = false` (solo
+contrato Linux sobre `kavrion-abi`, sin `kernel-services`), no directamente el
+contrato neutral `kavrion-abi`; no contiene drivers ni lógica de kernel y solo
+usa `unsafe` en los wrappers de syscall de `rt`. En una fase posterior se
+portará al contrato neutral KNA-1.
 
 ## 1. Árbol
 
 ```text
 kernel-user/
-├── Cargo.toml             # Crate no_std; depende de kernel-abi
+├── Cargo.toml             # Crate no_std; abi-linux con default-features = false (solo contrato)
 ├── README.md              # índice del repo y enlaces a docs/
 ├── LICENSE                # Doble licencia GPL-3.0-or-later/comercial
 ├── NOTICE                 # Copyright y atribución
@@ -54,14 +57,14 @@ Todos los módulos están por debajo del límite blando de 600 líneas
 | `README.md` | Documento de uso: interfaces, capa, estado y próximos pasos. |
 | `docs/tecnica.md` | Índice de las páginas técnicas por módulo y regla de lectura. |
 | `docs/tecnica/*.md` | Contrato detallado de `rt`, `io`, `init`, `sh` y `compositor`; validaciones, errores, pruebas y estado. |
-| `Cargo.toml` | Dependencia de `kernel-abi`; sin crates externos. |
+| `Cargo.toml` | Dependencia `abi-linux = { path = "../abi-linux", default-features = false }`: solo contrato Linux sobre `kavrion-abi`, sin `kernel-services`; sin crates externos. |
 
 ## 3. Dónde añadir código nuevo
 
 ### Un wrapper de syscall nuevo
 
-1. Usa el número y los tipos de `kernel-abi`; no inventes constantes locales si
-   ya existen en el contrato.
+1. Usa el número y los tipos de `abi-linux`; no inventes constantes locales si
+   ya existen en la capa.
 2. Añade el wrapper en `src/rt.rs`, con `// SAFETY:` en el bloque `asm!` y sin
    desreferenciar punteros de usuario en Rust.
 3. En host, el wrapper debe devolver `Errno::ENOSYS` o un error equivalente para
@@ -128,7 +131,8 @@ Todos los módulos están por debajo del límite blando de 600 líneas
 
 - Lógica de kernel, drivers, paginación, interrupciones o acceso directo a
   hardware.
-- Crates externos; solo `kernel-abi` (y `alloc` de la librería estándar).
+- Crates externos; solo `abi-linux` con `default-features = false` (contrato,
+  sin `kernel-services`) y `alloc` de la librería estándar.
 - `std` fuera de `#[cfg(test)]`.
 - `unsafe` fuera de `rt`; si aparece, debe ser una excepción justificada y
   documentada.

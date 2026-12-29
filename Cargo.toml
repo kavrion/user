@@ -7,4 +7,4 @@ license = "GPL-3.0-or-later OR LicenseRef-Kavrion-Commercial"
 description = "kernel userland runtime, init, shell and compositor"
 
 [dependencies]
-kernel-abi = { path = "../kernel-abi" }
+abi-linux = { path = "../abi-linux", default-features = false }

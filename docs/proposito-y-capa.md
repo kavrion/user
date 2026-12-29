@@ -1,7 +1,10 @@
 # Propósito y capa
 
 Userland de kernel: runtime de syscalls, `init`, shell y esqueleto de compositor.
-Depende solo de `kernel-abi`, no usa crates externos y es `no_std` fuera de tests.
+Depende de `abi-linux` con `default-features = false` (solo contrato Linux sobre
+`kavrion-abi`, sin `kernel-services`; no del contrato neutral directamente), no
+usa crates externos y es `no_std` fuera de tests. En una fase posterior se
+portará al contrato neutral KNA-1.
 
 Documentación: [README.md](README.md) (índice y estado),
 [tecnica.md](tecnica.md) (índice de diseño y cobertura) y
@@ -23,16 +26,21 @@ Reunir las piezas mínimas del espacio de usuario que el kernel lanzará en v1:
 
 ## Capa
 
-Espacio de usuario. Consume el contrato de `kernel-abi` (`Errno`, números de
-syscall, `STDOUT_FILENO`, ...). No contiene drivers ni lógica de kernel.
+Espacio de usuario. Consume el contrato de la capa opcional `abi-linux`
+(`Errno`, números de syscall, `STDOUT_FILENO`, `identity::SYSNAME`, ...) con
+`default-features = false`, sin enlazar `kernel-services` ni el dispatcher
+Linux; no consume directamente el contrato neutral `kavrion-abi`. No contiene
+drivers ni lógica de kernel.
 
 ## Dependencias
 
-- `kernel-abi` (workspace).
+- `abi-linux` (workspace, `default-features = false`: solo contrato Linux sobre
+  `kavrion-abi`; `cargo tree -p kernel-user` no incluye `kernel-services`).
 - Ningún crate externo.
 - `alloc` para tokens, argumentos y listas de damage.
 
 ## Workspace
 
 This repository is part of the Kavrion kernel workspace. Cross-repo crates use
-sibling path dependencies (`../kernel-*`); check out the full workspace to build.
+sibling path dependencies (`../abi-linux`, `../abi`, ...); check out the full
+workspace to build.

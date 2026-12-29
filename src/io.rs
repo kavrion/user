@@ -5,7 +5,7 @@
 
 use core::fmt::{self, Write as _};
 
-use kernel_abi::types::{STDERR_FILENO, STDOUT_FILENO};
+use abi_linux::types::{STDERR_FILENO, STDOUT_FILENO};
 
 use crate::rt::{self, Sysresult};
 
@@ -65,7 +65,7 @@ pub fn eprint(args: fmt::Arguments<'_>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use kernel_abi::Errno;
+    use abi_linux::Errno;
 
     #[test]
     fn host_writes_report_enosys() {

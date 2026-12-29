@@ -42,7 +42,7 @@ No hay `unwrap` ni `expect` en el camino de error.
 - `write_all(fd, bytes)`: reintenta escrituras parciales; un `0` se trata como
   `EIO`; propaga el primer errno.
 - `print_bytes` / `eprint_bytes`: azúcar sobre `write_all` con los descriptores
-  de `kernel-abi`.
+  de `abi-linux`.
 
 ## 3. Módulo `io`
 

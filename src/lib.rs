@@ -1,8 +1,9 @@
 //! kernel-user: userland runtime, init, shell and compositor skeletons.
 //!
-//! The crate is `no_std` outside tests and depends only on `kernel-abi`. The only
-//! `unsafe` lives in [`rt`], in the syscall instruction wrappers; every other
-//! module is safe Rust.
+//! The crate is `no_std` outside tests and depends only on `abi-linux`, the
+//! optional Linux ABI layer (not the neutral KNA-1 contract). The only `unsafe`
+//! lives in [`rt`], in the syscall instruction wrappers; every other module is
+//! safe Rust.
 #![cfg_attr(not(test), no_std)]
 #![deny(unsafe_op_in_unsafe_fn)]
 

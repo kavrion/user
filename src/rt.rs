@@ -7,12 +7,12 @@
 //!
 //! This module is the only place in `kernel-user` allowed to contain `unsafe`.
 
-use kernel_abi::Errno;
-use kernel_abi::syscall::nr;
-use kernel_abi::types::{STDERR_FILENO, STDOUT_FILENO};
+use abi_linux::Errno;
+use abi_linux::syscall::nr;
+use abi_linux::types::{STDERR_FILENO, STDOUT_FILENO};
 
 /// Result returned by a syscall: a non-negative value or an errno.
-pub type Sysresult<T = usize> = kernel_abi::Result<T>;
+pub type Sysresult<T = usize> = abi_linux::Result<T>;
 
 /// `-ENOSYS`, returned by the host stubs.
 pub const ENOSYS: i64 = Errno::ENOSYS.as_i64();

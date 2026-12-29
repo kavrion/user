@@ -6,6 +6,11 @@ Documentación relacionada: [`interfaces.md`](interfaces.md) (API), [`estado-y-r
 [`estructura.md`](estructura.md) (árbol y límites) y
 [`README.md` de docs](README.md) (índice).
 
+`kernel-user` es consumidor del contrato de la capa opcional `abi-linux` con
+`default-features = false` (solo contrato Linux sobre `kavrion-abi`, sin
+`kernel-services`), no directamente del contrato neutral `kavrion-abi`. En una
+fase posterior se portará al contrato neutral KNA-1.
+
 Esta página es el índice de la documentación técnica. El contrato de cada tema
 vive en `tecnica/`:
 
