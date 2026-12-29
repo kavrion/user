@@ -60,7 +60,7 @@ y solo `TASK_SPAWN` queda reservado.
 | `init` | `InitPlan` nativo KNA-1 (`banner`, `prompt`, `start_shell`) e `init_main`. | Valida texto ASCII acotado; no lanza shell ni hace operaciones privilegiadas. |
 | `sh` | Tokenizador, builtins y `Command::parse`. | Sin pipelines, redirecciones, `$VAR` ni globs. |
 | `compositor` | Configuración, damage tracking y trait `Backend`. | No dibuja ni hace page flip; no hay backend GOP/DRM. |
-| Integración en arranque | Pendiente. | No hay referencia al crate desde el kernel ni desde `kernel-tests`. |
+| Integración en arranque | Pendiente. | No hay referencia al crate desde el kernel ni desde `repos/tests`. |
 | Dependencia `kavrion-abi` | Única dependencia: contrato neutral KNA-1. | `cargo tree -p kernel-user` = `kavrion-abi`; sin `abi-linux`, `kernel-services` ni crates externos; `alloc` de la librería estándar. |
 
 El estado de integración es deliberado: el crate valida y prueba contratos sin
@@ -162,7 +162,7 @@ Límites actuales del crate:
 | Implementar un backend real | `estructura.md` §3 (backend de compositor). | Módulo nuevo que implemente `Backend`. | `cargo check -p kernel-user` |
 | Comprobar el camino con `asm!` | [`build-y-testing.md`](build-y-testing.md), sección «Cómo probar». | `src/rt.rs` | `cargo check -p kernel-user --target x86_64-unknown-none` |
 | Integrar el crate en el arranque | Este documento §5. | `init.rs` y el cargador del kernel. | `cargo xtask image` desde el workspace |
-| Añadir una prueba e2e | `kernel-tests` (fuera de este repo). | Fixture y smoke del sistema. | Ver la documentación de `kernel-tests`. |
+| Añadir una prueba e2e | `repos/tests` (fuera de este repo). | Fixture y smoke del sistema. | Ver la documentación de `repos/tests`. |
 
 Los tests de host viven en `#[cfg(test)] mod tests` dentro de cada módulo; no
 hay carpeta `tests/` ni pruebas de guest en este repo.
@@ -214,10 +214,10 @@ Deuda del crate, en orden de dependencia:
    tokenizador separado del parser.
 4. Implementar un `compositor::Backend` sobre GOP/virtio-gpu/DRM en el crate
    que tenga acceso al dispositivo, no aquí.
-5. Añadir pruebas de integración en `kernel-tests` cuando el crate forme parte
+5. Añadir pruebas de integración en `repos/tests` cuando el crate forme parte
    del initramfs.
 
-La deuda de F2.1 y F3 es del kernel y de `kernel-tests`: compartición de page
+La deuda de F2.1 y F3 es del kernel y de `repos/tests`: compartición de page
 cache/refcounts, job control completo de PTY y `/dev/tty`; después, 9p/virtio-fs,
 red, ext4 RW y nodos de bloque en VFS. Este crate no debe duplicar esas piezas;
 solo consumirá la ABI cuando se integre.

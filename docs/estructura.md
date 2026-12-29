@@ -124,7 +124,7 @@ Todos los módulos están por debajo del límite blando de 600 líneas
 - Comprobación bare-metal: `cargo check -p kernel-user --target
   x86_64-unknown-none` para el camino con `asm!`.
 - Tests de integración/e2e (syscalls reales, `init` como PID 1, shell,
-  compositor): en `kernel-tests` y en el kernel, no aquí.
+  compositor): en `repos/tests` y en el kernel, no aquí.
 - No hay carpeta `tests/` ni tests de guest en este repo.
 
 ## 5. Qué no debe entrar
