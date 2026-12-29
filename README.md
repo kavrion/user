@@ -9,11 +9,12 @@ argumentos, `rax` resultado) y cubren `VERSION`, `CONSOLE_WRITE`, `TIME_*`,
 `TASK_SELF`, `YIELD`, `EXIT`, `HANDLE_*`, `CHANNEL_*` y `EVENT_WAIT`.
 
 El antiguo runtime Linux (`rt`, `io`, `init` con syscalls Linux) se movió a
-`abi_linux::user_runtime` bajo la feature `user-runtime` del crate
-`abi-linux`; `kernel-user` ya no contiene syscalls Linux. Estado: compila y
-pasa 22 tests de host; es una biblioteca de usuario probada en host. El init
-nativo del kernel (`repos/kernel/src/native.rs`) sigue siendo una consola de
-línea en contexto kernel.
+`abi_linux::user_runtime` bajo la feature `user-runtime` del crate `abi-linux`
+(811 tests default = 50 contrato + 761 adaptador); `kernel-user` ya no contiene
+syscalls Linux. Estado: compila y pasa 22 tests de host; es una biblioteca de
+usuario probada en host. El init nativo del kernel
+(`repos/kernel/src/native.rs`) sigue siendo una consola de línea en contexto
+kernel.
 
 | Documento | Contenido |
 |---|---|

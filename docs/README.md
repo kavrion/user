@@ -41,12 +41,15 @@ Orden recomendado:
 
 Corte de diciembre de 2026 (actualizado 2026-12-29). El crate compila y pasa
 22 tests de host, pero **todavía no es el userland que arranca la imagen**. El
-`init` que ejecutan los smokes de QEMU es `repos/tests/userland/shell.rs`;
-`kernel-user` es una biblioteca de usuario nativa KNA-1 probada en host, no un
-binario del initramfs. `repos/user` depende solo de `kavrion-abi` (sin
-`abi-linux`, `kernel-services` ni `kernel-core`); el runtime Linux se movió a
+`init` que ejecutan los smokes de QEMU es
+`repos/tests/userland/linux/shell.rs` (los fixtures Linux viven bajo
+`repos/tests/userland/linux/` y `build.sh` está gateado por defecto: rc=2 sin
+`KAVRION_ABI=linux`/`KAVRION_BUILD_LINUX_FIXTURES=1`); `kernel-user` es una
+biblioteca de usuario nativa KNA-1 probada en host, no un binario del
+initramfs. `repos/user` depende solo de `kavrion-abi` (sin `abi-linux`,
+`kernel-services` ni `kernel-core`); el runtime Linux se movió a
 `abi_linux::user_runtime` (feature `user-runtime` del crate `abi-linux`, que
-tiene 773 tests default = 50 contrato + 723 adaptador). El init nativo del
+tiene 811 tests default = 50 contrato + 761 adaptador). El init nativo del
 kernel (`repos/kernel/src/native.rs`) sigue siendo una consola de línea en
 contexto kernel; el dispatcher nativo KNA-1 implementa VERSION/EXIT/YIELD/
 TASK_SELF/CONSOLE_WRITE/TIME_*/HANDLE_*/CHANNEL_*/EVENT_WAIT/VM_*/FS_*/TIMER_*
