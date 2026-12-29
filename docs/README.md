@@ -1,12 +1,11 @@
 # kernel-user — documentación
 
-`kernel-user` es la capa de espacio de usuario del proyecto: runtime de
-syscalls, plan de `init`, tokenizador de shell y esqueleto de compositor. El
-crate es `no_std` fuera de tests, usa `alloc` y declara `abi-linux` con
-`default-features = false`: solo el contrato Linux sobre `kavrion-abi`, sin
-`kernel-services` ni los servicios del kernel (no depende directamente del
-contrato neutral `kavrion-abi`). En una fase posterior se portará al contrato
-neutral KNA-1.
+`kernel-user` es el userland nativo KNA-1 mínimo del proyecto: runtime de
+syscalls neutrales, plan de `init`, tokenizador de shell y esqueleto de
+compositor. El crate es `no_std` fuera de tests, usa `alloc` y depende solo de
+`kavrion-abi` (contrato neutral KNA-1). El antiguo runtime Linux (`rt`/`io`/
+`init` con syscalls Linux) se movió a `abi_linux::user_runtime` bajo la feature
+`user-runtime` de `abi-linux`.
 Este directorio es el portal de navegación; el contrato detallado vive en
 [`tecnica.md`](tecnica.md) (índice) y sus páginas, y el árbol de archivos en
 [`estructura.md`](estructura.md).
@@ -40,24 +39,29 @@ Orden recomendado:
 
 ## 2. Estado de integración
 
-Corte de diciembre de 2026. El crate compila y pasa 23 tests de host, pero
-**todavía no es el userland que arranca la imagen**. El `init` que ejecutan los
-smokes de QEMU es `repos/tests/userland/shell.rs`; `kernel-user` es una
-biblioteca de usuario probada en host, no un binario del initramfs. Corte
-2026-12-29: `abi-linux` (404 tests con `kernel-adapter`, 49 standalone) aloja
-seccomp/signal_frame/dispatch y `kernel-user` sigue sin compilar `dispatch/` ni
-enlazar `kernel-services`.
+Corte de diciembre de 2026 (actualizado 2026-12-29). El crate compila y pasa
+22 tests de host, pero **todavía no es el userland que arranca la imagen**. El
+`init` que ejecutan los smokes de QEMU es `repos/tests/userland/shell.rs`;
+`kernel-user` es una biblioteca de usuario nativa KNA-1 probada en host, no un
+binario del initramfs. `repos/user` depende solo de `kavrion-abi` (sin
+`abi-linux`, `kernel-services` ni `kernel-core`); el runtime Linux se movió a
+`abi_linux::user_runtime` (feature `user-runtime` del crate `abi-linux`, que
+tiene 773 tests default = 50 contrato + 723 adaptador). El init nativo del
+kernel (`repos/kernel/src/native.rs`) sigue siendo una consola de línea en
+contexto kernel; el dispatcher nativo KNA-1 implementa VERSION/EXIT/YIELD/
+TASK_SELF/CONSOLE_WRITE/TIME_*/HANDLE_*/CHANNEL_*/EVENT_WAIT/VM_*/FS_*/TIMER_*
+y solo `TASK_SPAWN` queda reservado.
 
 | Área | Estado | Evidencia o límite |
 |---|---|---|
-| Crate y módulos | Compila en host y en `x86_64-unknown-none`. | 23 tests: 3 `rt`, 2 `io`, 5 `init`, 8 `sh`, 5 `compositor`. |
-| `rt` | Wrappers `syscall0..6` y E/S básica. | En host devuelven `-ENOSYS`; el camino real exige kernel. |
-| `io` | Escritura completa y `fmt::Write`. | Sin `unsafe`; errores de E/S se propagan o se ignoran en `print`. |
-| `init` | `InitPlan` y `init_main` validan el plan. | No monta, no cambia hostname y no lanza shell. |
+| Crate y módulos | Compila en host y en `x86_64-unknown-none`. | 22 tests: 4 `rt`, 2 `io`, 3 `init`, 8 `sh`, 5 `compositor`. |
+| `rt` | Wrappers KNA-1 `syscall0..6` y E/S básica (`version`, `console_write`, `time_monotonic`/`time_realtime`, `task_self`, `yield_now`, `exit`, `handle_*`, `channel_*`, `event_wait`). | En host devuelven `KvError::NotSupported.as_status()`; el camino real exige kernel. |
+| `io` | Escritura completa sobre `CONSOLE_WRITE` y `fmt::Write`. | Sin `unsafe`; errores de E/S se propagan o se ignoran en `print`. |
+| `init` | `InitPlan` nativo KNA-1 (`banner`, `prompt`, `start_shell`) e `init_main`. | Valida texto ASCII acotado; no lanza shell ni hace operaciones privilegiadas. |
 | `sh` | Tokenizador, builtins y `Command::parse`. | Sin pipelines, redirecciones, `$VAR` ni globs. |
 | `compositor` | Configuración, damage tracking y trait `Backend`. | No dibuja ni hace page flip; no hay backend GOP/DRM. |
 | Integración en arranque | Pendiente. | No hay referencia al crate desde el kernel ni desde `kernel-tests`. |
-| Dependencia `abi-linux` | Única dependencia, con `default-features = false`: solo contrato Linux, sin `kernel-services`. | `cargo tree -p kernel-user` = `abi-linux -> kavrion-abi`; sin crates externos; `alloc` de la librería estándar. |
+| Dependencia `kavrion-abi` | Única dependencia: contrato neutral KNA-1. | `cargo tree -p kernel-user` = `kavrion-abi`; sin `abi-linux`, `kernel-services` ni crates externos; `alloc` de la librería estándar. |
 
 El estado de integración es deliberado: el crate valida y prueba contratos sin
 simular operaciones privilegiadas. Cuando se conecte al arranque, el kernel
@@ -68,9 +72,9 @@ deberá lanzar `init_main` como PID 1 y el plan deberá ejecutar los pasos reale
 | Archivo | Entry points públicos | Responsabilidad |
 |---|---|---|
 | `src/lib.rs` | Declaración de módulos. | `#![cfg_attr(not(test), no_std)]`, `#![deny(unsafe_op_in_unsafe_fn)]`, `alloc` y los cinco módulos. |
-| `src/rt.rs` | `syscall0..6`, `check_result`, `write`, `read`, `exit`, `yield_now`, `getpid`, `write_all`, `print_bytes`, `eprint_bytes`. | ABI Linux x86_64 y conversión `-errno`; único módulo con `unsafe`. |
-| `src/io.rs` | `stdout_write`, `stderr_write`, `write_all`, `FdWriter`, `print`, `eprint`. | E/S completa sobre descriptores y adaptador `core::fmt::Write`. |
-| `src/init.rs` | `InitPlan`, `MountSpec`, `InitError`, `run`, `init_main`, `HOSTNAME_MAX`. | Plan declarativo, validación y entrada de PID 1. |
+| `src/rt.rs` | `syscall0..6`, `check_result`, `version`, `console_write`, `time_monotonic`/`time_realtime`, `task_self`, `yield_now`, `exit`, `handle_close`/`handle_dup`/`handle_info`, `channel_create`/`channel_send`/`channel_recv`, `event_wait`, `Sysresult`, `NOT_SUPPORTED_STATUS`. | Convención KNA-1 x86_64 y decodificación de estados KNA; único módulo con `unsafe`. |
+| `src/io.rs` | `stdout_write`, `stderr_write`, `write_all`, `ConsoleWriter`, `print`, `eprint`. | E/S completa sobre `CONSOLE_WRITE` y adaptador `core::fmt::Write`. |
+| `src/init.rs` | `InitPlan` (`banner`, `prompt`, `start_shell`), `BANNER_MAX`, `PROMPT_MAX`, `InitError`, `run`, `init_main`. | Plan nativo KNA-1, validación ASCII acotada y entrada de PID 1. |
 | `src/sh.rs` | `tokenize`, `TokenizeError`, `Builtin`, `detect_builtin`, `Command`. | Léxico POSIX básico y resolución de builtins. |
 | `src/compositor.rs` | `Pixel`, `Rect`, `CompositorConfig`, `CompositorError`, `CompositorEvent`, `Backend`, `event_loop`. | Modelo de compositor software y bucle de damage. |
 
@@ -85,62 +89,62 @@ Notas de lectura:
 - `CompositorConfig::DEFAULT` es 1920x1080, 64 superficies, 60 FPS y fondo
   negro; `validate` rechaza dimensiones, límites y FPS inválidos.
 
-## 4. Relación con abi-linux
+## 4. Relación con `kavrion-abi` y `abi-linux`
 
-`kernel-user` consume la capa opcional `abi-linux` con
-`default-features = false`, que concentra el contrato de la ABI Linux x86_64
-sin compilar `dispatch/` ni enlazar `kernel-core`/`kernel-services`; no consume
-directamente el contrato neutral `kavrion-abi` (KNA-1). La frontera es
+El runtime Linux histórico (`rt`/`io`/`init` con syscalls Linux) se movió a
+`abi-linux::user_runtime` (feature `user-runtime`). `kernel-user` consume
+directamente `kavrion-abi`, el contrato neutral KNA-1, sin compilar
+`dispatch/` ni enlazar `kernel-core`/`kernel-services`. La frontera es
 unidireccional:
 
 ```text
-kernel-user -> abi-linux (default-features = false, solo contrato) -> kavrion-abi
+kernel-user -> kavrion-abi (contrato neutral KNA-1)
 ```
 
-| Elemento de `abi-linux` | Uso en `kernel-user` |
+| Elemento de `kavrion-abi` | Uso en `kernel-user` |
 |---|---|
-| `Errno` y `Result<T>` | `Sysresult`, decodificación de `-errno` y errores tipados. |
-| `syscall::nr` | Números de syscall; no se declaran constantes locales duplicadas. |
-| `types::STDOUT_FILENO` / `STDERR_FILENO` | `io` y los helpers de impresión. |
-| `identity::SYSNAME` | Identidad Linux para el futuro `uname(2)`. |
-| Contrato de tipos | `getpid`, descriptores y resultados de syscall. |
+| `KvError`/`KvResult` y `Sysresult` | Decodificación de estados KNA (`status` negativo propio) y errores tipados. |
+| `syscall::nr` y `KnaVersion` | Números/versión de syscalls KNA-1; no se declaran constantes locales duplicadas. |
+| `Handle`/`Rights`/`HandleInfo`/`ObjectKind` | `handle_*`, `channel_*`, `event_wait` y E/S de consola vía handles/estado. |
+| `ipc::{EventMask,Deadline,EventRecord,ChannelFlags,ChannelLimits}` | Canales y espera de eventos con deadline. |
+| `types::Timespec` y `time::CLOCK_*` | `time_monotonic`/`time_realtime`. |
+| `identity` KNA | Banners del init nativo; la identidad Linux queda en `abi-linux`. |
 
-En una fase posterior `kernel-user` se portará al contrato neutral KNA-1
-(`kavrion-abi`) y dejará de depender de la capa Linux opcional. El init nativo
-KNA-1 actual (consola de línea en contexto kernel) vive en
+El init nativo KNA-1 actual (consola de línea en contexto kernel) vive en
 `repos/kernel/src/native.rs`; el userland ring 3 completo queda pendiente.
 
 Reglas:
 
-- No importes `kernel-core`, `kernel-services` ni módulos internos del kernel:
-  `kernel-user` no debe conocer la implementación del kernel ni enlazar
-  servicios; `abi-linux` se declara con `default-features = false`.
-- Si una constante ya existe en `abi-linux`, úsala; no la reinventes.
+- No importes `kernel-core`, `kernel-services`, `abi-linux` ni módulos internos
+  del kernel: `kernel-user` no debe conocer la implementación del kernel ni
+  enlazar servicios.
+- Si una constante o tipo ya existe en `kavrion-abi`, úsalo; no lo reinventes.
 - Un wrapper nuevo se añade en `rt`, con su test de host y su entrada en la
   tabla de interfaces de [`interfaces.md`](interfaces.md).
-- En host, los wrappers deben devolver `Errno::ENOSYS` o un error equivalente
-  para que los tests no necesiten un kernel real.
+- En host, los wrappers devuelven `KvError::NotSupported.as_status()` para que
+  los tests no necesiten un kernel real.
 
 ## 5. Flujo de arranque previsto y límites
 
-El flujo objetivo de PID 1 es:
+El flujo objetivo de PID 1 nativo es:
 
-1. El kernel carga `init` y entra en `init_main`.
+1. El kernel lanza el userland nativo con KNA-1 (cuando exista `TASK_SPAWN` y el
+   bootstrap de handles; hoy el init nativo corre como consola de línea en
+   contexto kernel en `repos/kernel/src/native.rs`).
 2. `InitPlan::DEFAULT` se valida antes de cualquier operación privilegiada.
-3. Se montan `proc`, `sysfs`, `devtmpfs` y `tmpfs` mediante wrappers.
-4. Se aplica el hostname.
-5. Se lanza `/bin/sh -i` con `fork` + `execve`.
-6. `init` espera a los hijos con `wait4` y reinicia la shell si procede.
+3. La shell/consola se atiende sobre el servicio neutral de consola.
+4. El plan declara `banner`, `prompt` y `start_shell`.
 
-Hoy solo existen los pasos 1 y 2: `validate` comprueba hostname, shell y mounts,
-y `run` devuelve `Ok(())`. `init_main` informa del error y sale con 0 o 1. No se
-simulan montajes ni `execve`; esa decisión evita que el esqueleto mienta sobre
-su efecto.
+Hoy `validate` comprueba banner/prompt ASCII acotados y `run` devuelve
+`Ok(())`. `init_main` imprime el banner y sale con 0 o informa del error y sale
+con 1. No se simulan operaciones privilegiadas; esa decisión evita que el
+esqueleto mienta sobre su efecto.
 
 Límites actuales del crate:
 
-- No hay wrappers de `fork`, `execve`, `wait4`, `mmap`, `mount` ni
-  `sethostname`.
+- No hay wrappers de `TASK_SPAWN`, `fork`/`execve`, `wait4`, `VM_*` ni `FS_*`
+  en `rt` (el kernel ya los expone en su dispatcher nativo, salvo
+  `TASK_SPAWN`).
 - `sh` no interpreta operadores, pipelines, redirecciones ni expansión de
   variables.
 - El compositor no tiene backend de hardware ni presenta píxeles.
@@ -180,11 +184,11 @@ cargo clippy -p kernel-user --all-targets --offline -- -D warnings
 
 Cobertura actual:
 
-- `rt`: los stubs de host devuelven `-38`, los wrappers lo convierten a
-  `Errno::ENOSYS`, y `check_result` decodifica éxitos, errno conocidos y
-  desconocidos.
-- `io`: escritura completa, `FdWriter` y `print`/`eprint` sin pánico cuando la
-  syscall falla.
+- `rt`: los stubs de host devuelven `KvError::NotSupported.as_status()` y
+  `check_result` decodifica éxitos y códigos KNA (cayendo en `KvError::Io` si es
+  desconocido).
+- `io`: escritura completa, `ConsoleWriter` y `print`/`eprint` sin pánico
+  cuando la syscall falla.
 - `init`: plan por defecto válido y rechazo de hostname, shell, mounts y targets
   duplicados.
 - `sh`: comillas, escapes, comentarios, tokens vacíos, errores léxicos,
@@ -199,11 +203,13 @@ ignorado por git.
 
 Deuda del crate, en orden de dependencia:
 
-1. Añadir a `rt` los wrappers de proceso y memoria que el kernel ya expone:
-   `fork`, `execve`, `wait4`, `mmap`, `munmap`, `mprotect`, `clock_gettime` y
-   `sethostname`/`mount` cuando correspondan.
-2. Convertir `init` en un PID 1 real: montajes, hostname, `fork`/`execve` del
-   shell y bucle de `wait4` con manejo de errores.
+1. Añadir a `rt` los wrappers KNA-1 de VM, FS y timers que el kernel ya expone
+   (`vm_create/map/unmap/protect`, `fs_open/read/write/stat/readdir`,
+   `timer_create/set`) y esperar `TASK_SPAWN`/bootstrap de handles para el
+   arranque real.
+2. Convertir `init` en un PID 1 real cuando exista `TASK_SPAWN`: lanzamiento de
+   shell, gestión de handles y bucle de espera sobre `EVENT_WAIT`/servicios
+   nativos.
 3. Ampliar `sh` con pipelines, redirecciones, `$VAR` y globs, manteniendo el
    tokenizador separado del parser.
 4. Implementar un `compositor::Backend` sobre GOP/virtio-gpu/DRM en el crate

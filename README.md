@@ -1,20 +1,19 @@
 # kernel-user
 
-Userland de kernel: runtime de syscalls, `init`, shell y esqueleto de
-compositor. Depende de `abi-linux` con `default-features = false`: solo enlaza
-el contrato Linux sobre `kavrion-abi`, sin `kernel-services` ni los servicios
-del kernel (no depende directamente del contrato neutral `kavrion-abi`); no usa
-crates externos y es `no_std` fuera de tests. En una fase posterior se portará
-al contrato neutral KNA-1.
+Userland nativo KNA-1 mínimo de Kavrion: runtime de syscalls neutrales, `init`,
+shell y esqueleto de compositor. Depende solo del contrato neutral
+`kavrion-abi` (`repos/abi`), sin `abi-linux`, sin `kernel-services`, sin crates
+externos y es `no_std` fuera de tests. Los wrappers de `rt.rs` usan la
+convención KNA-1 x86_64 (`rax` número, `rdi`/`rsi`/`rdx`/`r10`/`r8`/`r9`
+argumentos, `rax` resultado) y cubren `VERSION`, `CONSOLE_WRITE`, `TIME_*`,
+`TASK_SELF`, `YIELD`, `EXIT`, `HANDLE_*`, `CHANNEL_*` y `EVENT_WAIT`.
 
-Estado: compila y pasa 23 tests de host; es una biblioteca de usuario probada
-en host, todavía no el `init` que arranca la imagen. `cargo tree -p kernel-user`
-solo encadena `abi-linux -> kavrion-abi` (sin `kernel-services`). El init
-nativo KNA-1 actual es la consola de línea de `repos/kernel/src/native.rs` en
-contexto kernel. Corte 2026-12-29: `abi-linux` compila 404 tests con
-`kernel-adapter` y 49 standalone (contrato con `seccomp::abi` y structs movidos
-a `structs.rs`); `kernel-user` sigue usando `default-features = false` (solo
-contrato, sin `kernel-services`) y 23 tests.
+El antiguo runtime Linux (`rt`, `io`, `init` con syscalls Linux) se movió a
+`abi_linux::user_runtime` bajo la feature `user-runtime` del crate
+`abi-linux`; `kernel-user` ya no contiene syscalls Linux. Estado: compila y
+pasa 22 tests de host; es una biblioteca de usuario probada en host. El init
+nativo del kernel (`repos/kernel/src/native.rs`) sigue siendo una consola de
+línea en contexto kernel.
 
 | Documento | Contenido |
 |---|---|

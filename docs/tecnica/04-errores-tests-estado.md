@@ -7,27 +7,24 @@ pasos.
 
 ## 1. Alcance
 
-`kernel-user` es el punto de partida del espacio de usuario de kernel. El crate es
-`#![no_std]` fuera de tests, usa `alloc` y declara `abi-linux` con
-`default-features = false`: solo el contrato Linux sobre `kavrion-abi`, sin
-`kernel-services` ni el dispatcher Linux (no del contrato neutral
-directamente). En una fase posterior se portará al contrato neutral KNA-1. El
-único `unsafe` está en `rt`,
-en los wrappers de la instrucción `syscall`; cada bloque
-lleva su comentario `// SAFETY:` y el crate activa
-`#![deny(unsafe_op_in_unsafe_fn)]`.
+`kernel-user` es el userland nativo KNA-1 mínimo del kernel. El crate es
+`#![no_std]` fuera de tests, usa `alloc` y depende solo de `kavrion-abi`
+(contrato neutral KNA-1), sin `abi-linux`, `kernel-services` ni el dispatcher
+Linux. El único `unsafe` está en `rt`, en los wrappers de la instrucción
+`syscall` neutral; cada bloque lleva su comentario `// SAFETY:` y el crate
+activa `#![deny(unsafe_op_in_unsafe_fn)]`.
 
 ## 7. Dependencias y capas
 
 ```text
-kernel-user -> abi-linux (default-features = false, solo contrato) -> kavrion-abi
+kernel-user -> kavrion-abi (contrato neutral KNA-1)
 ```
 
-`kernel-user` consume el contrato de `abi-linux` sin `kernel-adapter`: no
-enlaza `kernel-core`, `kernel-services` ni el dispatcher `dispatch/`, y no
-consume directamente el contrato neutral `kavrion-abi` (KNA-1); el port a KNA-1
-queda para una fase posterior. Sin ciclos y sin acceso directo al kernel. `rt`
-es el único módulo con `unsafe`; el resto es Rust seguro y testeable en host.
+El runtime Linux se movió a `abi_linux::user_runtime` (feature `user-runtime`);
+`kernel-user` consume directamente `kavrion-abi`, no enlaza `kernel-core`,
+`kernel-services`, `abi-linux` ni `dispatch/`. Sin ciclos y sin acceso directo
+al kernel. `rt` es el único módulo con `unsafe`; el resto es Rust seguro y
+testeable en host.
 
 ## 8. Pruebas
 
@@ -36,26 +33,29 @@ cargo test -p kernel-user
 cargo check -p kernel-user
 ```
 
-Cobertura actual: 23 tests de host (3 `rt`, 2 `io`, 5 `init`, 8 `sh`,
+Cobertura actual: 22 tests de host (4 `rt`, 2 `io`, 3 `init`, 8 `sh`,
 5 `compositor`).
 
-- `syscall0..6` en host devuelven `-38`;
-- `write`, `read`, `yield_now`, `getpid`, `write_all` devuelven
-  `Errno::ENOSYS`;
-- `check_result` decodifica éxitos y errno, y cae en `EIO` para códigos
-  desconocidos;
-- `FdWriter` propaga `fmt::Error` cuando la escritura falla;
+- `syscall0..6` en host devuelven `KvError::NotSupported.as_status()`;
+- los wrappers KNA devuelven `KvError::NotSupported` (o `Io` si el estado no es
+  reconocible);
+- `check_result` decodifica éxitos y códigos KNA, y cae en `KvError::Io` para
+  estados desconocidos;
+- `ConsoleWriter` propaga `fmt::Error` cuando la escritura falla;
 - tokenizador y `Command` con comillas, escapes, comentarios, tokens vacíos y
   errores; detección de builtins;
-- `InitPlan` por defecto válido y rechazo de hostname, shell, mounts y targets
-  duplicados;
+- `InitPlan::DEFAULT` válido y rechazo de banner/prompt vacíos, demasiado
+  largos o con bytes no ASCII imprimibles;
 - `Rect::intersect`/`contains` y validación de `CompositorConfig`;
 - bucle del compositor con backend simulado, recorte de damage y `Quit`.
 
 ## 9. Próximos pasos
 
-1. Añadir `fork`, `execve`, `wait4`, `mmap` y `clock_gettime` a `rt`.
-2. Implementar montajes y `sethostname` desde `init` usando esos wrappers.
+1. Añadir wrappers KNA-1 de VM (`vm_create/map/unmap/protect`), FS
+   (`fs_open/read/write/stat/readdir`) y timers (`timer_create/set`) a `rt`, y
+   `TASK_SPAWN` cuando el kernel lo implemente.
+2. Implementar el arranque real de PID 1 cuando exista `TASK_SPAWN`/bootstrap de
+   handles (hoy el init nativo es consola de línea en contexto kernel).
 3. Ampliar el shell con pipelines, redirecciones, `$VAR` y comillas `$'...'`.
 4. Escribir un backend `compositor::Backend` para GOP/virtio-gpu.
 5. Probar el crate en `x86_64-unknown-none` con `probe-rs` o QEMU.

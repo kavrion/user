@@ -4,11 +4,12 @@
 
 ### 2.1 Convención
 
-En `x86_64-unknown-none` se usa la convención Linux x86_64:
+En `x86_64-unknown-none` se usa la convención neutral KNA-1 x86_64:
 
 - número en `rax`;
 - argumentos en `rdi`, `rsi`, `rdx`, `r10`, `r8`, `r9`;
-- resultado en `rax`, negativo = `-errno`;
+- resultado en `rax`; no negativo es éxito y negativo es
+  `KvError::as_status()` (rango propio KNA, no `-errno`);
 - `rcx` y `r11` los destruye la instrucción y se declaran clobbered.
 
 Las siete funciones (`syscall0`..`syscall6`) son `#[inline]` y usan
@@ -16,40 +17,48 @@ Las siete funciones (`syscall0`..`syscall6`) son `#[inline]` y usan
 porque el contrato de flags no se asume.
 
 En cualquier otro target (host de tests, CI) las mismas funciones son stubs
-que devuelven `-ENOSYS`. Esto permite compilar y enlazar `kernel-user` en el host
-sin emular el kernel.
+que devuelven `KvError::NotSupported.as_status()`. Esto permite compilar y
+enlazar `kernel-user` en el host sin emular el kernel.
 
 ### 2.2 Conversión de errores
 
 `check_result(raw)`:
 
 - `raw >= 0` → `Ok(raw as usize)`;
-- `raw < 0` → se interpreta `unsigned_abs()` como `errno`, se convierte con
-  `Errno::from_i32` y se devuelve `Err`; si el código no está modelado se usa
-  `EIO`.
+- `raw < 0` → se decodifica con `KvError::from_status`; si el código no es un
+  estado KNA conocido se devuelve `Err(KvError::Io)`.
 
 No hay `unwrap` ni `expect` en el camino de error.
 
 ### 2.3 Wrappers
 
-- `write(fd, &[u8])`: `nr::WRITE`; el puntero se pasa como `usize`, sin
-  desreferenciar en Rust.
-- `read(fd, &mut [u8])`: `nr::READ`.
-- `exit(status) -> !`: `nr::EXIT`; tras la llamada entra en `spin_loop`
+Todos los wrappers usan `kavrion_abi` (contrato neutral KNA-1) y devuelven
+`Sysresult<T> = KvResult<T>`:
+
+- `version() -> Sysresult<KnaVersion>` (`VERSION`).
+- `console_write(bytes: &[u8]) -> Sysresult<usize>` (`CONSOLE_WRITE`).
+- `time_monotonic()` / `time_realtime() -> Sysresult<Timespec>`
+  (`TIME_MONOTONIC` / `TIME_REALTIME`).
+- `task_self() -> Sysresult<i32>` (`TASK_SELF`).
+- `yield_now() -> Sysresult<()>` (`YIELD`).
+- `exit(status: i32) -> !` (`EXIT`); tras la llamada entra en `spin_loop`
   (nunca debería volver).
-- `yield_now()`: `nr::SCHED_YIELD`.
-- `getpid()`: `nr::GETPID`, con conversión a `i32`.
-- `write_all(fd, bytes)`: reintenta escrituras parciales; un `0` se trata como
-  `EIO`; propaga el primer errno.
-- `print_bytes` / `eprint_bytes`: azúcar sobre `write_all` con los descriptores
-  de `abi-linux`.
+- `handle_close`, `handle_dup`, `handle_info` (`HANDLE_CLOSE/DUP/INFO`).
+- `channel_create`, `channel_send`, `channel_recv`
+  (`CHANNEL_CREATE/SEND/RECV`).
+- `event_wait` (`EVENT_WAIT`), con `EventMask`, `Deadline` y `EventRecord`.
+
+Los wrappers de VM/FS/timers (`VM_*`, `FS_*`, `TIMER_*`) aún no están en `rt`
+aunque el dispatcher nativo del kernel ya los implementa; `TASK_SPAWN` sigue
+reservado en el kernel.
 
 ## 3. Módulo `io`
 
-`FdWriter` implementa `core::fmt::Write` sobre un descriptor. `stdout_write`,
-`stderr_write` y `write_all` escriben el buffer completo. `print` y `eprint`
-reciben `fmt::Arguments` y descartan el error de E/S, igual que un `printf` de
-kernel que no puede hacer nada útil si la consola falla.
+`ConsoleWriter` implementa `core::fmt::Write` sobre `console_write`.
+`stdout_write`, `stderr_write` y `write_all` escriben el buffer completo en la
+consola KNA. `print` y `eprint` reciben `fmt::Arguments` y descartan el error
+de E/S, igual que un `printf` de kernel que no puede hacer nada útil si la
+consola falla.
 
 ## 4. Módulo `init`
 
@@ -57,32 +66,30 @@ kernel que no puede hacer nada útil si la consola falla.
 
 `InitPlan` es `Copy` y contiene:
 
-- `hostname`;
-- `shell` y `shell_args`;
-- `mounts: &'static [MountSpec]`;
-- `start_shell`.
+- `banner`: banner impreso al arrancar (`BANNER_MAX = 64` bytes);
+- `prompt`: prompt de la consola (`PROMPT_MAX = 16` bytes);
+- `start_shell`: si el plan debe iniciar la shell interactiva.
 
-`MountSpec` describe `source`, `target`, `fstype` y flags `MS_*`.
-
-`InitPlan::DEFAULT` usa hostname `kernel`, `/bin/sh -i`, y monta `proc`, `sysfs`,
-`devtmpfs` y `tmpfs` en `/proc`, `/sys`, `/dev` y `/tmp`.
+`InitPlan::DEFAULT` usa banner `X (Kavrion) KNA-1 userland`, prompt `kna> ` y
+`start_shell = true`.
 
 ### 4.2 Validación
 
 `validate` comprueba:
 
-- hostname no vacío, máximo 64 bytes y solo `[A-Za-z0-9._-]`;
-- shell no vacío y absoluto;
-- cada mount con `source` y `fstype` no vacíos y `target` absoluto;
-- targets duplicados (comparación O(n²) sin asignar memoria).
+- banner y prompt no vacíos, con sus máximos respectivos;
+- solo bytes imprimibles ASCII (`0x20..=0x7e`) y `\n` en el banner/prompt.
 
 `run` valida y devuelve `Ok(())`. Los pasos privilegiados no se simulan: el
-esqueleto no debe mentir sobre haber montado nada.
+esqueleto no debe mentir sobre haber ejecutado nada.
 
 ### 4.3 Entrada
 
-`init_main` valida `InitPlan::DEFAULT`, informa por stderr si falla y llama a
-`rt::exit(0)` o `rt::exit(1)`. Más adelante aquí irán montajes, `sethostname`,
-`fork`/`execve` del shell y el bucle de `wait4`.
+`init_main` valida `InitPlan::DEFAULT`, imprime el banner o informa del error
+por consola y llama a `rt::exit(0)` o `rt::exit(1)`. El init nativo que ejecuta
+el kernel en builds native-only es la consola de línea de
+`repos/kernel/src/native.rs` en contexto kernel; el paso a un PID 1 ring 3 con
+handles/canales/eventos queda pendiente de `TASK_SPAWN` y del bootstrap de
+handles.
 
 Volver al índice: [`tecnica.md`](../tecnica.md).
